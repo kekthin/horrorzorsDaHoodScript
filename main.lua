@@ -65,7 +65,7 @@ for _, url in ipairs(rayfieldUrls) do
 end
 
 if not Rayfield then
-    warn("[ZHD Bounty Hunter] Failed to load Rayfield.")
+    warn("[ZHD by horrorzor.] Failed to load Rayfield.")
     return
 end
 
@@ -135,7 +135,7 @@ end
 -- ------------------------------------------------------------------
 local Window = Rayfield:CreateWindow({
     Name = "ZHD | Bounty Hunter",
-    LoadingTitle = "ZHD Bounty Hunter",
+    LoadingTitle = "ZHD by horrorzor.",
     LoadingSubtitle = "by Rayfield",
     ConfigurationSaving = {
         Enabled = true,
@@ -1556,7 +1556,7 @@ _G.ZHD_BountyHunter_Cleanup = function()
 end
 
 Rayfield:Notify({
-    Title = "ZHD Bounty Hunter",
+    Title = "ZHD by horrorzor.",
     Content = "Loaded. Right-Shift to hide UI.",
     Duration = 5
 })
