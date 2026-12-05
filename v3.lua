@@ -1284,4 +1284,385 @@ trackConnection(RunService.Heartbeat:Connect(function()
         if not _G.AntiStompNotified then
             _G.AntiStompNotified = true
             Rayfield:Notify({Title = "Anti-Stomp", Content = "Voided and respawned.", Duration = 3})
-            task.delay(5, function
+            task.delay(5, function() _G.AntiStompNotified = nil end)
+        end
+    end
+end))
+
+addSection(ProtectionTab, "Godmode (game-specific)")
+
+local godmodeEnabled = false
+
+local function applyGodmode(state)
+    godmodeEnabled = state
+    if not state then return end
+
+    local char = LocalPlayer.Character
+    if not char then
+        Rayfield:Notify({Title = "Godmode", Content = "Character not loaded.", Duration = 3})
+        return
+    end
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then
+        Rayfield:Notify({Title = "Godmode", Content = "No Humanoid found.", Duration = 3})
+        return
+    end
+
+    pcall(function() hum.Health = 0 end)
+
+    local newChar
+    local ok, result = pcall(function() return LocalPlayer.CharacterAdded:Wait() end)
+    if ok then newChar = result else return end
+    task.wait(0.3)
+
+    pcall(function()
+        local rc = newChar:FindFirstChild("RagdollConstraints")
+        if rc then rc:Destroy() end
+    end)
+    pcall(function()
+        local spoof = Instance.new("Folder")
+        spoof.Name = "FULLY_LOADED_CHAR"
+        spoof.Parent = newChar
+    end)
+    pcall(function()
+        local val = Instance.new("BoolValue", newChar)
+        val.Name = "RagdollConstraints"
+    end)
+
+    pcall(function()
+        local be = newChar:FindFirstChild("BodyEffects")
+        if be then
+            local bp = be:FindFirstChild("BreakingParts")
+            if bp then bp:Destroy() end
+        end
+    end)
+
+    Rayfield:Notify({
+        Title = "Godmode",
+        Content = "Attempted. Works on Da Hood-style games only.",
+        Duration = 4
+    })
+end
+
+ProtectionTab:CreateToggle({
+    Name = "Enable Godmode (Da Hood–style)",
+    CurrentValue = false,
+    Callback = function(v) applyGodmode(v) end
+})
+
+ProtectionTab:CreateLabel("⚠ Kills you once to spoof. May conflict with Anti-Stomp.")
+
+-- ============================================================
+--  TAB 7: Performance
+-- ============================================================
+local PerfTab = Window:CreateTab("Performance", 4483362458)
+
+local fpsBoostEnabled = false
+local fpsCapValue = 9999
+local oldFpsCap = 60
+local lightingEffectsDisabled = false
+local disabledEffects = {}
+
+addSection(PerfTab, "FPS Boost")
+
+PerfTab:CreateToggle({
+    Name = "Enable FPS Boost",
+    CurrentValue = false,
+    Callback = function(v)
+        fpsBoostEnabled = v
+        if v then
+            pcall(function() setfpscap(fpsCapValue) end)
+        else
+            pcall(function() setfpscap(oldFpsCap) end)
+        end
+    end
+})
+
+PerfTab:CreateSlider({
+    Name = "FPS Cap",
+    Range = {60, 9999},
+    Increment = 60,
+    Suffix = "fps",
+    CurrentValue = 9999,
+    Callback = function(v)
+        fpsCapValue = v
+        if fpsBoostEnabled then
+            pcall(function() setfpscap(v) end)
+        end
+    end
+})
+
+addSection(PerfTab, "Visual Cleanup")
+
+PerfTab:CreateToggle({
+    Name = "Disable Heavy Lighting Effects",
+    CurrentValue = false,
+    Callback = function(v)
+        lightingEffectsDisabled = v
+        local effectNames = { "BloomEffect", "BlurEffect", "SunRaysEffect", "DepthOfFieldEffect", "ColorCorrectionEffect" }
+        if v then
+            for _, name in ipairs(effectNames) do
+                local eff = Lighting:FindFirstChildOfClass(name) or Lighting:FindFirstChild(name)
+                if eff and eff:IsA("PostEffect") then
+                    disabledEffects[eff] = eff.Enabled
+                    pcall(function() eff.Enabled = false end)
+                end
+            end
+            pcall(function()
+                Lighting.GlobalShadows = false
+                Lighting.FogEnd = 1e6
+                Lighting.Brightness = 2
+            end)
+        else
+            for eff, wasEnabled in pairs(disabledEffects) do
+                if eff and eff.Parent then
+                    pcall(function() eff.Enabled = wasEnabled end)
+                end
+            end
+            disabledEffects = {}
+        end
+    end
+})
+
+PerfTab:CreateLabel("Effects are restored when the toggle is turned off.")
+
+-- ============================================================
+--  TAB 8: Cool Stuff
+-- ============================================================
+local CoolTab = Window:CreateTab("Cool Stuff", 4483362458)
+
+addSection(CoolTab, "Movement Utilities")
+
+local noclipEnabled = false
+CoolTab:CreateToggle({
+    Name = "Noclip",
+    CurrentValue = false,
+    Flag = "NoclipToggle",
+    Callback = function(v) noclipEnabled = v end
+})
+
+trackConnection(RunService.Stepped:Connect(function()
+    if noclipEnabled then
+        local char = LocalPlayer.Character
+        if char then
+            for _, v in pairs(char:GetDescendants()) do
+                if v:IsA("BasePart") and v.CanCollide then v.CanCollide = false end
+            end
+        end
+    end
+end))
+
+local infJumpEnabled = false
+CoolTab:CreateToggle({
+    Name = "Infinite Jump",
+    CurrentValue = false,
+    Flag = "InfJumpToggle",
+    Callback = function(v) infJumpEnabled = v end
+})
+
+trackConnection(UserInputService.JumpRequest:Connect(function()
+    if infJumpEnabled then
+        local char, _, hum = getCharacter(LocalPlayer)
+        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+    end
+end))
+
+local clickTPEnabled = false
+CoolTab:CreateToggle({
+    Name = "Click Teleport",
+    CurrentValue = false,
+    Flag = "ClickTPToggle",
+    Callback = function(v) clickTPEnabled = v end
+})
+
+trackConnection(UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 and clickTPEnabled then
+        local mouse = LocalPlayer:GetMouse()
+        local char, hrp = getCharacter(LocalPlayer)
+        if mouse.Hit and hrp then hrp.CFrame = CFrame.new(mouse.Hit.Position + Vector3.new(0, 3, 0)) end
+    end
+end))
+
+addSection(CoolTab, "Fly")
+
+local flyEnabled = false
+local flySpeed = 50
+local flyConn = nil
+
+CoolTab:CreateSlider({
+    Name = "Fly Speed",
+    Range = {10, 200},
+    Increment = 1,
+    Suffix = "speed",
+    CurrentValue = 50,
+    Flag = "FlySpeedValue",
+    Callback = function(v) flySpeed = v end
+})
+
+local function toggleFly(state)
+    flyEnabled = state
+    local char, hrp, hum = getCharacter(LocalPlayer)
+    if not char or not hrp then return end
+    if state then
+        local bv = Instance.new("BodyVelocity")
+        bv.Name = "ZHD_Fly"
+        bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+        bv.Parent = hrp
+        if flyConn then flyConn:Disconnect() end
+        flyConn = trackConnection(RunService.RenderStepped:Connect(function()
+            local c, h = getCharacter(LocalPlayer)
+            if not c or not h or not flyEnabled then return end
+            local b = h:FindFirstChild("ZHD_Fly")
+            if not b then return end
+            local moveDir = Vector3.new(0,0,0)
+            local cam = Workspace.CurrentCamera
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir = moveDir + Vector3.new(0,1,0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then moveDir = moveDir - Vector3.new(0,1,0) end
+            if moveDir.Magnitude > 0 then b.Velocity = moveDir.Unit * flySpeed else b.Velocity = Vector3.new(0,0,0) end
+        end))
+    else
+        if flyConn then flyConn:Disconnect() end
+        local b = hrp:FindFirstChild("ZHD_Fly")
+        if b then b:Destroy() end
+    end
+end
+
+CoolTab:CreateToggle({
+    Name = "Enable Fly (WASD + Space/Shift)",
+    CurrentValue = false,
+    Flag = "FlyToggle",
+    Callback = function(v) toggleFly(v) end
+})
+
+trackConnection(LocalPlayer.CharacterAdded:Connect(function()
+    if flyEnabled then task.wait(1); toggleFly(true) end
+end))
+
+addSection(CoolTab, "Server / Chat")
+
+CoolTab:CreateButton({
+    Name = "Rejoin Server",
+    Callback = function()
+        Rayfield:Notify({
+            Title = "Rejoining Server...",
+            Content = "Attempting to teleport you back to this server.",
+            Duration = 3
+        })
+        task.wait(1)
+        pcall(function()
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+        end)
+    end
+})
+
+local function toggleFullChat(state)
+    if state then
+        pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true) end)
+        if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+            local chatWindow = TextChatService:FindFirstChild("ChatWindowConfiguration")
+            if chatWindow then pcall(function() chatWindow.Enabled = true end) end
+            TextChatService.OnIncomingMessage = function(message)
+                local props = Instance.new("TextChatMessageProperties")
+                props.Text = message.Text
+                return props
+            end
+        end
+    else
+        if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+            TextChatService.OnIncomingMessage = nil
+        end
+    end
+end
+
+CoolTab:CreateToggle({
+    Name = "Force Full Chat (TextChatService / CoreGui)",
+    CurrentValue = false,
+    Flag = "FullChatToggle",
+    Callback = function(v) toggleFullChat(v) end
+})
+
+-- ============================================================
+--  Real-Time Player List Refresh
+-- ============================================================
+trackConnection(Players.PlayerAdded:Connect(function(plr)
+    if dropdown then pcall(function() dropdown:Refresh(getESPList()) end) end
+end))
+
+trackConnection(Players.PlayerRemoving:Connect(function(plr)
+    if dropdown then pcall(function() dropdown:Refresh(getESPList()) end) end
+    if ESPBoxes[plr] then
+        if ESPBoxes[plr].highlight then ESPBoxes[plr].highlight:Destroy() end
+        if ESPBoxes[plr].billboard then ESPBoxes[plr].billboard:Destroy() end
+        ESPBoxes[plr] = nil
+    end
+    if Hitboxes[plr] then pcall(function() Hitboxes[plr]:Remove() end); Hitboxes[plr] = nil end
+    local espIndex = table.find(ESPSelectedPlayers, plr)
+    if espIndex then table.remove(ESPSelectedPlayers, espIndex) end
+end))
+
+trackThread(task.spawn(function()
+    while running do
+        task.wait(1)
+        pcall(function()
+            if dropdown then dropdown:Refresh(getESPList()) end
+        end)
+    end
+end))
+
+-- ============================================================
+--  LOAD CONFIGURATION & CLEANUP
+-- ============================================================
+pcall(function() Rayfield:LoadConfiguration() end)
+
+_G.ZHD_BountyHunter_Cleanup = function()
+    running = false
+    toggleFly(false)
+    toggleFullChat(false)
+    if FovCircle then pcall(function() FovCircle:Remove() end) end
+
+    pcall(function() RunService:UnbindFromRenderStep("ZHD_Camlock") end)
+
+    if fpsBoostEnabled then
+        pcall(function() setfpscap(oldFpsCap or 60) end)
+    end
+
+    if lightingEffectsDisabled then
+        for eff, wasEnabled in pairs(disabledEffects) do
+            if eff and eff.Parent then
+                pcall(function() eff.Enabled = wasEnabled end)
+            end
+        end
+        disabledEffects = {}
+    end
+
+    local Camera = Workspace.CurrentCamera
+    if Camera and Camera.CameraType == Enum.CameraType.Scriptable then
+        Camera.CameraType = Enum.CameraType.Custom
+    end
+
+    for _, conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
+    for _, thread in ipairs(threads) do pcall(function() task.cancel(thread) end) end
+    if Window and Window.Destroy then pcall(function() Window:Destroy() end) end
+
+    for plr, data in pairs(ESPBoxes) do
+        if data.highlight and data.highlight.Parent then pcall(function() data.highlight:Destroy() end) end
+        if data.billboard and data.billboard.Parent then pcall(function() data.billboard:Destroy() end) end
+    end
+    for plr, hitbox in pairs(Hitboxes) do pcall(function() hitbox:Remove() end) end
+
+    ESPBoxes, Hitboxes = {}, {}
+    _G.ZHD_BountyHunter_Cleanup = nil
+    _G.AntiStompNotified = nil
+end
+
+Rayfield:Notify({
+    Title = "ZHD by horrorzor.",
+    Content = "Loaded. Right-Shift to hide UI. Q = aim lock.",
+    Duration = 5
+})
