@@ -478,7 +478,14 @@ local currentAimPart = "Head"
 local lockMode = "Cam Lock"
 local aimAssistStrength = (50 / 100) ^ 1.2 * 18
 local assistRequireAim = true
-local assistLockedTarget = nil     -- NEW: sticky aim assist target
+local assistLockedTarget = nil
+
+-- Helper: force-release the current target (both modes)
+local function forceReleaseTarget()
+    lockedTarget = nil
+    assistLockedTarget = nil
+    currentAimPart = lockPartName
+end
 
 -- ============================================================
 --  AIM MODE
@@ -497,8 +504,7 @@ CombatTab:CreateDropdown({
         else
             lockMode = option or "Cam Lock"
         end
-        lockedTarget = nil
-        assistLockedTarget = nil
+        forceReleaseTarget()
     end
 })
 
@@ -518,15 +524,11 @@ CombatTab:CreateToggle({
     Name = "Require Aim (RMB) for Aim Assist",
     CurrentValue = true,
     Flag = "Assist_RequireAim",
-    Callback = function(v)
-        assistRequireAim = v
-        if not v then assistLockedTarget = nil end
-    end
+    Callback = function(v) assistRequireAim = v end
 })
 
-CombatTab:CreateLabel("Cam Lock: hard snap, sticky. Requires RMB.")
-CombatTab:CreateLabel("Aim Assist: magnetic pull, sticky on one target.")
-CombatTab:CreateLabel("Only switches targets when you release RMB or they die.")
+CombatTab:CreateLabel("Both modes stay locked on ONE target until released.")
+CombatTab:CreateLabel("Use 'Force Release' below or F key to switch targets.")
 
 -- ============================================================
 --  CAMERA LOCK / AIM ASSIST
@@ -539,10 +541,7 @@ local camlockToggle = CombatTab:CreateToggle({
     Flag = "Camlock_Enabled",
     Callback = function(v) 
         camlockEnabled = v 
-        if not v then
-            lockedTarget = nil
-            assistLockedTarget = nil
-        end
+        if not v then forceReleaseTarget() end
     end
 })
 
@@ -554,9 +553,29 @@ CombatTab:CreateKeybind({
     Callback = function()
         camlockEnabled = not camlockEnabled
         camlockToggle:Set(camlockEnabled)
-        if not camlockEnabled then
-            lockedTarget = nil
-            assistLockedTarget = nil
+        if not camlockEnabled then forceReleaseTarget() end
+    end
+})
+
+CombatTab:CreateKeybind({
+    Name = "Force Release Target Keybind",
+    CurrentKeybind = "F",
+    HoldToInteract = false,
+    Flag = "ForceRelease_Keybind",
+    Callback = function()
+        if lockedTarget or assistLockedTarget then
+            forceReleaseTarget()
+        end
+    end
+})
+
+CombatTab:CreateButton({
+    Name = "Force Release Aim Lock Target",
+    Callback = function()
+        local had = lockedTarget ~= nil or assistLockedTarget ~= nil
+        forceReleaseTarget()
+        if had then
+            Rayfield:Notify({Title = "Aim Lock", Content = "Target released. Re-aim to lock onto a new player.", Duration = 3})
         end
     end
 })
@@ -668,7 +687,7 @@ CombatTab:CreateSlider({
 
 humanizeStatusLabel = CombatTab:CreateLabel("Current Aim Part: Head")
 
-local assistStatusLabel = CombatTab:CreateLabel("Aim Assist Lock: None")
+local assistStatusLabel = CombatTab:CreateLabel("Current Target: None")
 
 CombatTab:CreateLabel("Randomizes lock target between head / torso / arms / legs.")
 CombatTab:CreateLabel("Weights: Head 35%, UpperTorso 25%, LowerTorso 15%, Torso 10%, Arms 10%, Legs 5%.")
@@ -833,7 +852,7 @@ trackConnection(RunService.RenderStepped:Connect(function()
 end))
 
 -- ============================================================
---  CAMERA UPDATE LOOP
+--  CAMERA UPDATE LOOP — STICKY BOTH MODES
 -- ============================================================
 local lastFrameTime = tick()
 
@@ -853,29 +872,38 @@ local function updateCamera()
         return
     end
 
+    -- Pause on chat focus (but retain the target)
     if UserInputService:GetFocusedTextBox() then
-        lockedTarget = nil
-        assistLockedTarget = nil
         return
     end
 
+    -- Refresh humanize part regardless of mode
+    if humanizeEnabled then
+        local nowMs = tick() * 1000
+        if nowMs - humanizeLastPick >= humanizeInterval then
+            currentAimPart = pickWeightedPart()
+            humanizeLastPick = nowMs
+        end
+    else
+        currentAimPart = lockPartName
+    end
+
+    local isAiming = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+
     if lockMode == "Cam Lock" then
-        -- ============ CAM LOCK (hard snap, sticky, requires RMB) ============
-        assistLockedTarget = nil  -- only used in Aim Assist mode
+        -- ============ CAM LOCK (sticky, hard snap while aiming) ============
+        assistLockedTarget = nil  -- not used in this mode
 
-        local isAiming = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-        if not isAiming then
-            lockedTarget = nil
-            currentAimPart = lockPartName
-            return
+        -- Validate current lock
+        if lockedTarget then
+            local char, hrp = getCharacter(lockedTarget)
+            if not char or not hrp or isPlayerKO(lockedTarget) or lockedTarget.Parent == nil then
+                lockedTarget = nil
+            end
         end
 
-        if lockedTarget and isPlayerKO(lockedTarget) then
-            lockedTarget = nil 
-            currentAimPart = lockPartName
-        end
-
-        if not lockedTarget then
+        -- Acquire new target ONLY if we have none
+        if not lockedTarget and isAiming then
             local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
             local bestTarget = nil
             local shortestDist = math.huge
@@ -933,133 +961,87 @@ local function updateCamera()
                     currentAimPart = lockPartName
                 end
             end
-        else
-            if humanizeEnabled then
-                local nowMs = tick() * 1000
-                if nowMs - humanizeLastPick >= humanizeInterval then
-                    currentAimPart = pickWeightedPart()
-                    humanizeLastPick = nowMs
-                end
-            else
-                currentAimPart = lockPartName
-            end
         end
 
-        if lockedTarget then
+        -- Apply snap only when aiming (target is retained otherwise)
+        if lockedTarget and isAiming then
             local char, hrp = getCharacter(lockedTarget)
             if char and hrp then
                 local targetPart = resolveBodyPart(char, hrp, currentAimPart)
                 if targetPart then
                     Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, targetPart.Position)
-                else
-                    lockedTarget = nil
                 end
-            else
-                lockedTarget = nil
             end
         end
 
     else
         -- ============ AIM ASSIST (sticky magnetic pull) ============
-        -- Update humanize part regardless
-        if humanizeEnabled then
-            local nowMs = tick() * 1000
-            if nowMs - humanizeLastPick >= humanizeInterval then
-                currentAimPart = pickWeightedPart()
-                humanizeLastPick = nowMs
+        -- Keep `lockedTarget` in sync for auto trigger / labels
+        lockedTarget = assistLockedTarget
+
+        -- Validate current lock — keep unless dead/left
+        if assistLockedTarget then
+            local char, hrp = getCharacter(assistLockedTarget)
+            if not char or not hrp or isPlayerKO(assistLockedTarget) or assistLockedTarget.Parent == nil then
+                assistLockedTarget = nil
+                lockedTarget = nil
             end
-        else
-            currentAimPart = lockPartName
         end
 
-        -- Only pull while aiming (unless user disabled the require)
+        -- Can we apply pull right now?
         local canPull = true
         if assistRequireAim then
-            canPull = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+            canPull = isAiming
         end
 
-        if not canPull then
-            -- Released RMB — drop the sticky lock so next aim re-acquires
-            assistLockedTarget = nil
-            lockedTarget = nil
-        else
-            -- === STICKY VALIDATION ===
-            -- Keep our current target if it's alive & still valid.
-            -- Only re-acquire when we have no target.
-            if assistLockedTarget then
-                local char, hrp = getCharacter(assistLockedTarget)
-                if not char or not hrp or isPlayerKO(assistLockedTarget) then
-                    assistLockedTarget = nil
-                end
-            end
-
-            if not assistLockedTarget then
-                -- Fresh acquisition
-                assistLockedTarget = findNearestTargetInFOV(Camera, currentAimPart)
-            end
-
-            -- Expose to auto trigger (uses lockedTarget)
+        -- Acquire new target only when we have none AND we're allowed to pull
+        if not assistLockedTarget and canPull then
+            assistLockedTarget = findNearestTargetInFOV(Camera, currentAimPart)
             lockedTarget = assistLockedTarget
+        end
 
-            -- Apply the magnetic pull
-            if assistLockedTarget then
-                local char, hrp = getCharacter(assistLockedTarget)
-                if char and hrp then
-                    local targetPart = resolveBodyPart(char, hrp, currentAimPart)
-                    if targetPart then
-                        local dirToTarget = targetPart.Position - Camera.CFrame.Position
-                        local distance = dirToTarget.Magnitude
-                        if distance > 0.01 then
-                            local currentLook = Camera.CFrame.LookVector
-                            local targetLook = dirToTarget.Unit
-                            local dot = math.clamp(currentLook:Dot(targetLook), -1, 1)
-                            local angleError = math.acos(dot)
+        -- Apply magnetic pull — target is retained even if we're looking away.
+        -- If looking far away, angleError > maxAssistAngle → no correction, but lock stays.
+        if assistLockedTarget and canPull then
+            local char, hrp = getCharacter(assistLockedTarget)
+            if char and hrp then
+                local targetPart = resolveBodyPart(char, hrp, currentAimPart)
+                if targetPart then
+                    local dirToTarget = targetPart.Position - Camera.CFrame.Position
+                    local distance = dirToTarget.Magnitude
+                    if distance > 0.01 then
+                        local currentLook = Camera.CFrame.LookVector
+                        local targetLook = dirToTarget.Unit
+                        local dot = math.clamp(currentLook:Dot(targetLook), -1, 1)
+                        local angleError = math.acos(dot)
 
-                            -- Base assist cone
-                            local maxAssistAngle = math.rad(math.clamp(fovSize / 8, 5, 35))
-                            if distance > 250 then
-                                maxAssistAngle = maxAssistAngle + math.rad(5)
-                            end
-
-                            -- DROP angle: deliberately aiming away releases the lock.
-                            -- 20° wider than the assist cone, minimum 45°.
-                            local dropAngle = math.max(maxAssistAngle + math.rad(20), math.rad(45))
-
-                            if angleError > dropAngle then
-                                -- Player has deliberately aimed away — release
-                                assistLockedTarget = nil
-                                lockedTarget = nil
-                            elseif angleError > 0.0001 and angleError <= maxAssistAngle then
-                                -- Range multiplier: 1× at 0, 2.5× at 750+ studs
-                                local rangeMultiplier = 1 + math.min(distance / 500, 1.5)
-                                local effectiveStrength = aimAssistStrength * rangeMultiplier
-
-                                -- Exponential-decay pull, frame-rate independent
-                                local correction = angleError * effectiveStrength * dt
-
-                                -- Safety caps: never fully snap, per-frame max angle
-                                correction = math.min(
-                                    correction,
-                                    angleError * 0.55,
-                                    math.rad(18)
-                                )
-
-                                local axis = currentLook:Cross(targetLook)
-                                if axis.Magnitude > 0.001 then
-                                    axis = axis.Unit
-                                    local newLook = (CFrame.fromAxisAngle(axis, correction) * currentLook).Unit
-                                    Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, Camera.CFrame.Position + newLook)
-                                end
-                            end
-                            -- else: angleError between maxAssistAngle and dropAngle — no pull, but keep target
+                        -- Base assist cone; widen slightly at long range
+                        local maxAssistAngle = math.rad(math.clamp(fovSize / 8, 5, 35))
+                        if distance > 250 then
+                            maxAssistAngle = maxAssistAngle + math.rad(5)
                         end
-                    else
-                        assistLockedTarget = nil
-                        lockedTarget = nil
+
+                        -- Only apply pull if the player is looking in the target's direction.
+                        -- Target is NEVER dropped when looking away — just no pull.
+                        if angleError > 0.0001 and angleError <= maxAssistAngle then
+                            local rangeMultiplier = 1 + math.min(distance / 500, 1.5)
+                            local effectiveStrength = aimAssistStrength * rangeMultiplier
+
+                            local correction = angleError * effectiveStrength * dt
+                            correction = math.min(
+                                correction,
+                                angleError * 0.55,
+                                math.rad(18)
+                            )
+
+                            local axis = currentLook:Cross(targetLook)
+                            if axis.Magnitude > 0.001 then
+                                axis = axis.Unit
+                                local newLook = (CFrame.fromAxisAngle(axis, correction) * currentLook).Unit
+                                Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, Camera.CFrame.Position + newLook)
+                            end
+                        end
                     end
-                else
-                    assistLockedTarget = nil
-                    lockedTarget = nil
                 end
             end
         end
@@ -1074,9 +1056,10 @@ local function updateCamera()
     end
 
     if assistStatusLabel and assistStatusLabel.Set then
-        local newText = "Aim Assist Lock: None"
-        if lockMode == "Aim Assist" and assistLockedTarget then
-            newText = "Aim Assist Lock: " .. assistLockedTarget.Name
+        local activeTarget = lockedTarget or assistLockedTarget
+        local newText = "Current Target: None"
+        if activeTarget then
+            newText = "Current Target: " .. activeTarget.Name .. "  (" .. lockMode .. ")"
         end
         if newText ~= (assistStatusLabel._lastText or "") then
             assistStatusLabel._lastText = newText
@@ -1698,9 +1681,12 @@ trackConnection(Players.PlayerRemoving:Connect(function(plr)
     local espIndex = table.find(ESPSelectedPlayers, plr)
     if espIndex then table.remove(ESPSelectedPlayers, espIndex) end
 
-    -- If the assist target left the game, drop the lock
     if assistLockedTarget == plr then
         assistLockedTarget = nil
+        lockedTarget = nil
+    end
+    if lockedTarget == plr then
+        lockedTarget = nil
     end
 end))
 
@@ -1755,13 +1741,12 @@ _G.ZHD_BountyHunter_Cleanup = function()
     for plr, hitbox in pairs(Hitboxes) do pcall(function() hitbox:Remove() end) end
 
     ESPBoxes, Hitboxes = {}, {}
-    assistLockedTarget = nil
     _G.ZHD_BountyHunter_Cleanup = nil
     _G.AntiStompNotified = nil
 end
 
 Rayfield:Notify({
     Title = "ZHD by horrorzor.",
-    Content = "Loaded. Right-Shift to hide UI. Q = aim lock.",
+    Content = "Loaded. Q = aim lock. F = force release target.",
     Duration = 5
 })
