@@ -1513,7 +1513,6 @@ local UITab = Window:CreateTab("Disable/Enable", 4483362458)
 local hideShopHoverEnabled = false
 local aimFrames = {}
 local shopHoverFrame = nil
-local lastAimUIState = nil
 
 -- Cache UI elements to prevent looping FindFirstChild every frame
 local function updateUICache()
@@ -1538,15 +1537,16 @@ local function updateUICache()
         -- Recursively search for 'Aim' folder
         local aimFolder = playerGui:FindFirstChild("Aim", true)
         if aimFolder then
+            -- Include the 'Aim' frame itself if it's a GuiObject and not an image
+            if aimFolder:IsA("GuiObject") and not aimFolder:IsA("ImageLabel") and not aimFolder:IsA("ImageButton") then
+                table.insert(aimFrames, aimFolder)
+            end
             for _, child in ipairs(aimFolder:GetChildren()) do
-                -- We grab all GuiObjects except ImageLabels and ImageButtons
                 if child:IsA("GuiObject") and not child:IsA("ImageLabel") and not child:IsA("ImageButton") then
                     table.insert(aimFrames, child)
                 end
             end
         end
-        -- Force the state to update next frame
-        lastAimUIState = nil
     end
 
     -- 2. Update ShopHover frame
@@ -1582,12 +1582,14 @@ trackConnection(RunService.RenderStepped:Connect(function()
     updateUICache()
 
     -- 1. Update Aim UI (Green when Aim Lock is ON, White when OFF)
-    if #aimFrames > 0 and lastAimUIState ~= camlockEnabled then
-        lastAimUIState = camlockEnabled
+    -- We apply this constantly to prevent the game from overriding the color
+    if #aimFrames > 0 then
         for _, frame in ipairs(aimFrames) do
             if frame.Parent then
                 if camlockEnabled then
-                    frame.BackgroundColor3 = Color3.fromRGB(21, 255, 0)
+                    if frame.BackgroundColor3 ~= Color3.fromRGB(21, 255, 0) then
+                        frame.BackgroundColor3 = Color3.fromRGB(21, 255, 0)
+                    end
                     local stroke = frame:FindFirstChild("ZHD_Stroke")
                     if not stroke then
                         stroke = Instance.new("UIStroke")
@@ -1596,11 +1598,17 @@ trackConnection(RunService.RenderStepped:Connect(function()
                         stroke.Thickness = 1
                         stroke.Parent = frame
                     end
-                    stroke.Color = Color3.fromRGB(0, 0, 0)
+                    if stroke.Color ~= Color3.fromRGB(0, 0, 0) then
+                        stroke.Color = Color3.fromRGB(0, 0, 0)
+                    end
                 else
-                    frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                    if frame.BackgroundColor3 ~= Color3.fromRGB(255, 255, 255) then
+                        frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                    end
                     local stroke = frame:FindFirstChild("ZHD_Stroke")
-                    if stroke then stroke:Destroy() end
+                    if stroke then 
+                        stroke:Destroy() 
+                    end
                 end
             end
         end
