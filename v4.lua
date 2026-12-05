@@ -1506,7 +1506,7 @@ PerfTab:CreateToggle({
 PerfTab:CreateLabel("Effects are restored when the toggle is turned off.")
 
 -- ============================================================
---  TAB 8: UI / Disable-Enable (NEW)
+--  TAB 8: UI / Disable-Enable
 -- ============================================================
 local UITab = Window:CreateTab("Disable/Enable", 4483362458)
 
@@ -1516,31 +1516,49 @@ local shopHoverFrame = nil
 local lastAimUIState = nil
 
 -- Cache UI elements to prevent looping FindFirstChild every frame
-local function cacheUI()
+local function updateUICache()
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     if not playerGui then return end
-    local mainGui = playerGui:FindFirstChild("MainScreenGui")
-    if not mainGui then return end
 
+    -- 1. Update Aim frames cache
+    local needsAimUpdate = false
     if #aimFrames == 0 then
-        local helpful = mainGui:FindFirstChild("Helpful")
-        if helpful then
-            local aimFolder = helpful:FindFirstChild("Aim")
-            if aimFolder then
-                for _, childName in ipairs({"Bottom", "Left", "Right", "Top"}) do
-                    local f = aimFolder:FindFirstChild(childName)
-                    if f and f:IsA("Frame") then 
-                        table.insert(aimFrames, f) 
-                    end
-                end
+        needsAimUpdate = true
+    else
+        for _, f in ipairs(aimFrames) do
+            if not f or not f.Parent then
+                needsAimUpdate = true
+                break
             end
         end
     end
 
-    if not shopHoverFrame then
-        local shopHover = mainGui:FindFirstChild("ShopHover")
+    if needsAimUpdate then
+        aimFrames = {}
+        -- Recursively search for 'Aim' folder
+        local aimFolder = playerGui:FindFirstChild("Aim", true)
+        if aimFolder then
+            for _, child in ipairs(aimFolder:GetChildren()) do
+                -- We grab all GuiObjects except ImageLabels and ImageButtons
+                if child:IsA("GuiObject") and not child:IsA("ImageLabel") and not child:IsA("ImageButton") then
+                    table.insert(aimFrames, child)
+                end
+            end
+        end
+        -- Force the state to update next frame
+        lastAimUIState = nil
+    end
+
+    -- 2. Update ShopHover frame
+    if not shopHoverFrame or not shopHoverFrame.Parent then
+        local shopHover = playerGui:FindFirstChild("ShopHover", true)
         if shopHover then
-            shopHoverFrame = shopHover:FindFirstChild("Frame")
+            local frame = shopHover:FindFirstChild("Frame")
+            if frame and frame:IsA("GuiObject") then
+                shopHoverFrame = frame
+            elseif shopHover:IsA("GuiObject") then
+                shopHoverFrame = shopHover
+            end
         end
     end
 end
@@ -1561,15 +1579,13 @@ UITab:CreateToggle({
 
 trackConnection(RunService.RenderStepped:Connect(function()
     -- Attempt to cache UI if we don't have them yet
-    if #aimFrames == 0 or not shopHoverFrame then
-        cacheUI()
-    end
+    updateUICache()
 
     -- 1. Update Aim UI (Green when Aim Lock is ON, White when OFF)
     if #aimFrames > 0 and lastAimUIState ~= camlockEnabled then
         lastAimUIState = camlockEnabled
         for _, frame in ipairs(aimFrames) do
-            if frame and frame.Parent then
+            if frame.Parent then
                 if camlockEnabled then
                     frame.BackgroundColor3 = Color3.fromRGB(21, 255, 0)
                     local stroke = frame:FindFirstChild("ZHD_Stroke")
@@ -1736,7 +1752,7 @@ CoolTab:CreateButton({
 local function toggleFullChat(state)
     if state then
         pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true) end)
-        if TextChatService.ChatVersion == Enum.TextChatService then
+        if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
             local chatWindow = TextChatService:FindFirstChild("ChatWindowConfiguration")
             if chatWindow then pcall(function() chatWindow.Enabled = true end) end
             TextChatService.OnIncomingMessage = function(message)
@@ -1746,7 +1762,7 @@ local function toggleFullChat(state)
             end
         end
     else
-        if TextChatService.ChatVersion == Enum.TextChatService then
+        if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
             TextChatService.OnIncomingMessage = nil
         end
     end
