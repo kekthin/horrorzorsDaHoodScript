@@ -254,7 +254,7 @@ local function updatePlayerESP(targetPlayer)
             -- Health Bar Background
             local hpBg = Instance.new("Frame")
             hpBg.Name = "HPBackground"
-            hpBg.Size = UDim2.new(0.25, 0, 1, 0)
+            hpBg.Size = UDim2.new(0.45, 0, 0.4, 0)
             hpBg.Position = UDim2.new(0, 0, 0, 0)
             hpBg.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
             hpBg.BorderSizePixel = 0
@@ -278,7 +278,7 @@ local function updatePlayerESP(targetPlayer)
             -- Armor Bar Background
             local apBg = Instance.new("Frame")
             apBg.Name = "APBackground"
-            apBg.Size = UDim2.new(0.25, 0, 1, 0)
+            apBg.Size = UDim2.new(0.45, 0, 0.4, 0)
             apBg.Position = UDim2.new(0.55, 0, 0, 0)
             apBg.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
             apBg.BorderSizePixel = 0
