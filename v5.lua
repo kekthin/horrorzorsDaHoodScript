@@ -1,11 +1,8 @@
 -- ============================================================
 --  Z: ZHD – Bounty Hunter Suite (Rayfield UI)
---  Features: ESP/Hitboxes (Health & Armor), Bounty Hunt, 
---            Cam Lock + Sticky Aim Assist, Humanized Aim, 
---            Auto Trigger, Waypoints, Speed/Jump, Anti-Stomp, 
---            Godmode, FPS Boost, Full Chat, Cool Stuff,
---            UI Tweaks (Aim Color & ShopHover Hide).
 -- ============================================================
+
+print("[ZHD] Script started")
 
 -- ------------------------------------------------------------------
 --  AUTO-REJOIN / TP HANDLER
@@ -67,9 +64,11 @@ for _, url in ipairs(rayfieldUrls) do
 end
 
 if not Rayfield then
-    warn("[ZHD by horrorzor.] Failed to load Rayfield.")
+    warn("[ZHD] Failed to load Rayfield.")
     return
 end
+
+print("[ZHD] Rayfield loaded")
 
 local Players           = game:GetService("Players")
 local RunService        = game:GetService("RunService")
@@ -106,13 +105,11 @@ local function isPlayerKO(plr)
     return false
 end
 
--- Helper to get the Torso (R15/R6) for ESP anchoring
 local function getTorso(char)
     if not char then return nil end
     return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
 end
 
--- Helper to get Armor from the specific DataFolder
 local function getArmor(plr)
     local df = plr:FindFirstChild("DataFolder")
     if df then
@@ -169,6 +166,8 @@ local Window = Rayfield:CreateWindow({
     KeySystem = false
 })
 
+print("[ZHD] Window created")
+
 -- ============================================================
 --  TAB 1: ESP & Teleport
 -- ============================================================
@@ -207,7 +206,6 @@ local dropdown = ESPTab:CreateDropdown({
                 table.insert(ESPSelectedPlayers, plr)
             end
         end
-        -- Clean up removed players
         for plr, data in pairs(ESPBoxes) do
             if not table.find(ESPSelectedPlayers, plr) then
                 if data.highlight then data.highlight:Destroy() end
@@ -324,7 +322,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
             if char and torso then
                 if not ESPBoxes[targetPlayer] then ESPBoxes[targetPlayer] = {} end
                 
-                -- Highlight
                 local currentHighlight = ESPBoxes[targetPlayer].highlight
                 if not currentHighlight or currentHighlight.Parent ~= char then
                     if currentHighlight then currentHighlight:Destroy() end
@@ -338,7 +335,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
 
                 if showInfoEnabled then
                     local currentBillboard = ESPBoxes[targetPlayer].billboard
-                    -- Recreate billboard if missing, destroyed, or parented to an old torso
                     if not currentBillboard or currentBillboard.Parent ~= torso then
                         if currentBillboard then currentBillboard:Destroy() end
                         
@@ -349,7 +345,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
                         billboard.AlwaysOnTop = true
                         billboard.Parent = torso
 
-                        -- Main Container
                         local bg = Instance.new("Frame")
                         bg.Name = "Background"
                         bg.Size = UDim2.new(1, 0, 1, 0)
@@ -363,7 +358,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
                         stroke.Thickness = 1
                         stroke.Parent = bg
 
-                        -- Name Label
                         local nameLabel = Instance.new("TextLabel")
                         nameLabel.Name = "NameLabel"
                         nameLabel.Size = UDim2.new(1, 0, 0.4, 0)
@@ -374,7 +368,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
                         nameLabel.Font = Enum.Font.SourceSansBold
                         nameLabel.Parent = bg
 
-                        -- Health Bar Background (Red)
                         local hpBg = Instance.new("Frame")
                         hpBg.Name = "HPBackground"
                         hpBg.Size = UDim2.new(1, -4, 0.2, 0)
@@ -388,7 +381,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
                         hpBgStroke.Thickness = 1
                         hpBgStroke.Parent = hpBg
 
-                        -- Health Bar Foreground (Green)
                         local hpBar = Instance.new("Frame")
                         hpBar.Name = "HPBar"
                         hpBar.Size = UDim2.new(1, 0, 1, 0)
@@ -396,7 +388,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
                         hpBar.BorderSizePixel = 0
                         hpBar.Parent = hpBg
 
-                        -- Armor Label
                         local armorLabel = Instance.new("TextLabel")
                         armorLabel.Name = "ArmorLabel"
                         armorLabel.Size = UDim2.new(1, 0, 0.3, 0)
@@ -412,7 +403,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
                         ESPBoxes[targetPlayer].billboard = billboard
                     end
                     
-                    -- Update UI Values
                     local b = ESPBoxes[targetPlayer].billboard
                     local bg = b and b:FindFirstChild("Background")
                     if bg then
@@ -574,22 +564,17 @@ local lockedTarget = nil
 local lockPartName = "Head"
 local currentAimPart = "Head"
 
--- Aim mode configuration
 local lockMode = "Cam Lock"
 local aimAssistStrength = (50 / 100) ^ 1.2 * 18
 local assistRequireAim = true
 local assistLockedTarget = nil
 
--- Helper: force-release the current target (both modes)
 local function forceReleaseTarget()
     lockedTarget = nil
     assistLockedTarget = nil
     currentAimPart = lockPartName
 end
 
--- ============================================================
---  AIM MODE
--- ============================================================
 addSection(CombatTab, "Aim Mode")
 
 CombatTab:CreateDropdown({
@@ -630,9 +615,6 @@ CombatTab:CreateToggle({
 CombatTab:CreateLabel("Both modes stay locked on ONE target until released.")
 CombatTab:CreateLabel("Use 'Force Release' below or F key to switch targets.")
 
--- ============================================================
---  CAMERA LOCK / AIM ASSIST
--- ============================================================
 addSection(CombatTab, "Lock Settings")
 
 local camlockToggle = CombatTab:CreateToggle({
@@ -726,9 +708,6 @@ if hasDrawingCircle then
     })
 end
 
--- ============================================================
---  HUMANIZED AIM
--- ============================================================
 addSection(CombatTab, "Humanized Aim")
 
 local humanizeEnabled = false
@@ -786,15 +765,11 @@ CombatTab:CreateSlider({
 })
 
 humanizeStatusLabel = CombatTab:CreateLabel("Current Aim Part: Head")
-
 local assistStatusLabel = CombatTab:CreateLabel("Current Target: None")
 
 CombatTab:CreateLabel("Randomizes lock target between head / torso / arms / legs.")
 CombatTab:CreateLabel("Weights: Head 35%, UpperTorso 25%, LowerTorso 15%, Torso 10%, Arms 10%, Legs 5%.")
 
--- ============================================================
---  AUTO TRIGGER
--- ============================================================
 addSection(CombatTab, "Auto Trigger")
 
 local autoTriggerEnabled = false
@@ -929,7 +904,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
     end
 end))
 
--- FOV circle loop
 trackConnection(RunService.RenderStepped:Connect(function()
     local Camera = Workspace.CurrentCamera
     if not Camera then return end
@@ -951,9 +925,6 @@ trackConnection(RunService.RenderStepped:Connect(function()
     end
 end))
 
--- ============================================================
---  CAMERA UPDATE LOOP — STICKY BOTH MODES
--- ============================================================
 local lastFrameTime = tick()
 
 local function updateCamera()
@@ -972,12 +943,10 @@ local function updateCamera()
         return
     end
 
-    -- Pause on chat focus (but retain the target)
     if UserInputService:GetFocusedTextBox() then
         return
     end
 
-    -- Refresh humanize part regardless of mode
     if humanizeEnabled then
         local nowMs = tick() * 1000
         if nowMs - humanizeLastPick >= humanizeInterval then
@@ -991,10 +960,8 @@ local function updateCamera()
     local isAiming = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 
     if lockMode == "Cam Lock" then
-        -- ============ CAM LOCK (sticky, hard snap while aiming) ============
-        assistLockedTarget = nil  -- not used in this mode
+        assistLockedTarget = nil 
 
-        -- Validate current lock
         if lockedTarget then
             local char, hrp = getCharacter(lockedTarget)
             if not char or not hrp or isPlayerKO(lockedTarget) or lockedTarget.Parent == nil then
@@ -1002,7 +969,6 @@ local function updateCamera()
             end
         end
 
-        -- Acquire new target ONLY if we have none
         if not lockedTarget and isAiming then
             local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
             local bestTarget = nil
@@ -1063,7 +1029,6 @@ local function updateCamera()
             end
         end
 
-        -- Apply snap only when aiming (target is retained otherwise)
         if lockedTarget and isAiming then
             local char, hrp = getCharacter(lockedTarget)
             if char and hrp then
@@ -1075,11 +1040,8 @@ local function updateCamera()
         end
 
     else
-        -- ============ AIM ASSIST (sticky magnetic pull) ============
-        -- Keep `lockedTarget` in sync for auto trigger / labels
         lockedTarget = assistLockedTarget
 
-        -- Validate current lock — keep unless dead/left
         if assistLockedTarget then
             local char, hrp = getCharacter(assistLockedTarget)
             if not char or not hrp or isPlayerKO(assistLockedTarget) or assistLockedTarget.Parent == nil then
@@ -1088,19 +1050,16 @@ local function updateCamera()
             end
         end
 
-        -- Can we apply pull right now?
         local canPull = true
         if assistRequireAim then
             canPull = isAiming
         end
 
-        -- Acquire new target only when we have none AND we're allowed to pull
         if not assistLockedTarget and canPull then
             assistLockedTarget = findNearestTargetInFOV(Camera, currentAimPart)
             lockedTarget = assistLockedTarget
         end
 
-        -- Apply magnetic pull — target is retained even if we're looking away.
         if assistLockedTarget and canPull then
             local char, hrp = getCharacter(assistLockedTarget)
             if char and hrp then
@@ -1143,7 +1102,6 @@ local function updateCamera()
         end
     end
 
-    -- Update labels
     if humanizeStatusLabel and humanizeStatusLabel.Set and currentAimPart ~= lastShownPart then
         lastShownPart = currentAimPart
         pcall(function()
@@ -1642,12 +1600,10 @@ local function hookFrame(frame)
     if frame:GetAttribute("ZHD_Hooked") then return end
     frame:SetAttribute("ZHD_Hooked", true)
     
-    -- Instantly correct if the game overwrites the color
     trackConnection(frame:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
         updateFrameAppearance(frame, camlockEnabled)
     end))
     
-    -- Instantly recreate the stroke if the game removes it
     trackConnection(frame.ChildRemoved:Connect(function(child)
         if child.Name == "ZHD_Stroke" and camlockEnabled then
             updateFrameAppearance(frame, true)
@@ -1661,7 +1617,6 @@ local function findCrosshairFrames()
 
     local aimFolders = {}
     
-    -- 1. Try direct known path
     local mainGui = playerGui:FindFirstChild("MainScreenGui")
     if mainGui then
         local helpful = mainGui:FindFirstChild("Helpful")
@@ -1671,7 +1626,6 @@ local function findCrosshairFrames()
         end
     end
     
-    -- 2. Search MainScreenGui for any Frame/Folder named "Aim"
     if mainGui then
         for _, desc in ipairs(mainGui:GetDescendants()) do
             if desc.Name == "Aim" and (desc:IsA("Frame") or desc:IsA("Folder")) then
@@ -1682,7 +1636,6 @@ local function findCrosshairFrames()
         end
     end
 
-    -- 3. Fallback: search entire PlayerGui
     if #aimFolders == 0 then
         for _, desc in ipairs(playerGui:GetDescendants()) do
             if desc.Name == "Aim" and (desc:IsA("Frame") or desc:IsA("Folder")) then
@@ -1698,7 +1651,6 @@ local function findCrosshairFrames()
                 table.insert(frames, aimFolder)
             end
         end
-        -- Include all Frame/TextLabel descendants, ignoring Images
         for _, desc in ipairs(aimFolder:GetDescendants()) do
             if (desc:IsA("Frame") or desc:IsA("TextLabel")) and not desc:IsA("ImageLabel") and not desc:IsA("ImageButton") then
                 if not table.find(frames, desc) then
@@ -1721,7 +1673,6 @@ end
 
 local function updateUICache()
     local now = tick()
-    -- Re-search if cache is invalid or if 2 seconds have passed (safety net)
     if not isCacheValid() or now - lastCacheSearch > 2 then
         aimFrames = findCrosshairFrames()
         for _, f in ipairs(aimFrames) do
@@ -1730,7 +1681,6 @@ local function updateUICache()
         lastCacheSearch = now
     end
 
-    -- ShopHover cache
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     if playerGui and (not shopHoverFrame or not shopHoverFrame.Parent) then
         local shopHover = playerGui:FindFirstChild("ShopHover", true)
@@ -1759,17 +1709,18 @@ UITab:CreateToggle({
     end
 })
 
--- Force cache update immediately if a new Aim is added
-trackConnection(LocalPlayer:WaitForChild("PlayerGui").DescendantAdded:Connect(function(desc)
-    if desc.Name == "Aim" then
-        lastCacheSearch = 0
-    end
-end))
+local pg = LocalPlayer:FindFirstChild("PlayerGui")
+if pg then
+    trackConnection(pg.DescendantAdded:Connect(function(desc)
+        if desc.Name == "Aim" then
+            lastCacheSearch = 0
+        end
+    end))
+end
 
 trackConnection(RunService.RenderStepped:Connect(function()
     updateUICache()
 
-    -- Update aim status label
     if aimStatusLabel and aimStatusLabel.Set then
         if #aimFrames > 0 then
             aimStatusLabel._lastTxt = "Crosshair: " .. #aimFrames .. " elements found"
@@ -1782,14 +1733,12 @@ trackConnection(RunService.RenderStepped:Connect(function()
         end
     end
 
-    -- Enforce crosshair appearance every frame
     if #aimFrames > 0 then
         for _, frame in ipairs(aimFrames) do
             updateFrameAppearance(frame, camlockEnabled)
         end
     end
 
-    -- Update ShopHover visibility
     if shopHoverFrame and shopHoverFrame.Parent then
         local shouldBeVisible = not hideShopHoverEnabled
         if shopHoverFrame.Visible ~= shouldBeVisible then
@@ -1963,9 +1912,8 @@ CoolTab:CreateToggle({
 -- ============================================================
 trackConnection(Players.PlayerAdded:Connect(function(plr)
     if dropdown then pcall(function() dropdown:Refresh(getESPList()) end) end
-    -- If this player joins and is already a target, re-update their ESP immediately
     plr.CharacterAdded:Connect(function()
-        task.wait(1) -- wait for character to load
+        task.wait(1)
         if table.find(ESPSelectedPlayers, plr) then
             if ESPBoxes[plr] then
                 if ESPBoxes[plr].highlight then ESPBoxes[plr].highlight:Destroy() end
@@ -2056,3 +2004,5 @@ Rayfield:Notify({
     Content = "Loaded. Q = aim lock. F = force release target.",
     Duration = 5
 })
+
+print("[ZHD] Script fully loaded successfully")
