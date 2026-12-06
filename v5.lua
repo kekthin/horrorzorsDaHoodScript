@@ -105,11 +105,13 @@ local function isPlayerKO(plr)
     return false
 end
 
+-- Get the Torso for the ESP offset (R15 vs R6)
 local function getTorso(char)
     if not char then return nil end
     return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
 end
 
+-- Get Armor from the DataFolder
 local function getArmor(plr)
     local df = plr:FindFirstChild("DataFolder")
     if df then
@@ -122,29 +124,155 @@ local function getArmor(plr)
     return 0
 end
 
-local hasDrawingSquare = pcall(function() return Drawing.new("Square") end)
-local hasDrawingCircle = pcall(function() return Drawing.new("Circle") end)
+-- Builds or updates the ESP UI for a specific player
+local function updatePlayerESP(targetPlayer)
+    local char, hrp = getCharacter(targetPlayer)
+    local torso = getTorso(char)
+    
+    if not char or not torso then
+        -- If they don't have a character yet, clean up old ESP
+        if ESPBoxes[targetPlayer] then
+            if ESPBoxes[targetPlayer].highlight then ESPBoxes[targetPlayer].highlight:Destroy() end
+            if ESPBoxes[targetPlayer].billboard then ESPBoxes[targetPlayer].billboard:Destroy() end
+            ESPBoxes[targetPlayer] = nil
+        end
+        return
+    end
+    
+    if not ESPBoxes[targetPlayer] then ESPBoxes[targetPlayer] = {} end
 
-local function addSection(tab, name)
-    local ok = pcall(function() tab:CreateSection(name) end)
-    if not ok then
-        tab:CreateLabel("— " .. name .. " —")
+    -- 1. Highlight
+    local currentHighlight = ESPBoxes[targetPlayer].highlight
+    if not currentHighlight or currentHighlight.Parent ~= char then
+        if currentHighlight then currentHighlight:Destroy() end
+        local highlight = Instance.new("Highlight")
+        highlight.FillColor = Color3.fromRGB(255, 0, 0)
+        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+        highlight.FillTransparency = 0.5
+        highlight.Parent = char
+        ESPBoxes[targetPlayer].highlight = highlight
+    end
+
+    -- 2. Billboard UI (Health, Armor, Name)
+    if showInfoEnabled then
+        local currentBillboard = ESPBoxes[targetPlayer].billboard
+        -- Recreate if missing or if they respawned (torso changed)
+        if not currentBillboard or currentBillboard.Parent ~= torso then
+            if currentBillboard then currentBillboard:Destroy() end
+            
+            local billboard = Instance.new("BillboardGui")
+            billboard.Name = "ZHD_ESP_Billboard"
+            billboard.Size = UDim2.new(0, 200, 0, 60) -- Wider for readability
+            billboard.StudsOffset = Vector3.new(4, 0, 0) -- Offset to the side
+            billboard.AlwaysOnTop = true
+            billboard.Parent = torso
+
+            local bg = Instance.new("Frame")
+            bg.Name = "Background"
+            bg.Size = UDim2.new(1, 0, 1, 0)
+            bg.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+            bg.BackgroundTransparency = 0.4
+            bg.Parent = billboard
+
+            local stroke = Instance.new("UIStroke")
+            stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            stroke.Color = Color3.fromRGB(0, 0, 0)
+            stroke.Thickness = 1
+            stroke.Parent = bg
+
+            local nameLabel = Instance.new("TextLabel")
+            nameLabel.Name = "NameLabel"
+            nameLabel.Size = UDim2.new(1, 0, 0.35, 0)
+            nameLabel.BackgroundTransparency = 1
+            nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+            nameLabel.TextStrokeTransparency = 0
+            nameLabel.TextScaled = true
+            nameLabel.Font = Enum.Font.SourceSansBold
+            nameLabel.Parent = bg
+
+            -- Health Bar
+            local hpBg = Instance.new("Frame")
+            hpBg.Name = "HPBackground"
+            hpBg.Size = UDim2.new(1, -4, 0.25, 0)
+            hpBg.Position = UDim2.new(0, 2, 0.35, 0)
+            hpBg.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+            hpBg.BorderSizePixel = 0
+            hpBg.Parent = bg
+            
+            local hpBgStroke = Instance.new("UIStroke")
+            hpBgStroke.Color = Color3.fromRGB(0, 0, 0)
+            hpBgStroke.Thickness = 1
+            hpBgStroke.Parent = hpBg
+
+            local hpBar = Instance.new("Frame")
+            hpBar.Name = "HPBar"
+            hpBar.Size = UDim2.new(1, 0, 1, 0)
+            hpBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            hpBar.BorderSizePixel = 0
+            hpBar.Parent = hpBg
+
+            -- Armor Label
+            local armorLabel = Instance.new("TextLabel")
+            armorLabel.Name = "ArmorLabel"
+            armorLabel.Size = UDim2.new(1, 0, 0.35, 0)
+            armorLabel.Position = UDim2.new(0, 0, 0.65, 0)
+            armorLabel.BackgroundTransparency = 1
+            armorLabel.TextColor3 = Color3.fromRGB(0, 200, 255) -- Cyan for armor
+            armorLabel.TextStrokeTransparency = 0
+            armorLabel.TextScaled = true
+            armorLabel.Font = Enum.Font.SourceSansBold
+            armorLabel.Text = "Armor: 0"
+            armorLabel.Parent = bg
+
+            ESPBoxes[targetPlayer].billboard = billboard
+        end
+        
+        -- Update UI Values (Every Frame)
+        local b = ESPBoxes[targetPlayer].billboard
+        local bg = b and b:FindFirstChild("Background")
+        if bg then
+            local hum = char:FindFirstChild("Humanoid")
+            local health = hum and hum.Health or 0
+            local maxHealth = hum and hum.MaxHealth or 100
+            local armorVal = getArmor(targetPlayer)
+
+            local nameLbl = bg:FindFirstChild("NameLabel")
+            if nameLbl then 
+                nameLbl.Text = tostring(targetPlayer.Name)
+            end
+
+            local hpBg = bg:FindFirstChild("HPBackground")
+            if hpBg then
+                local hpBar = hpBg:FindFirstChild("HPBar")
+                if hpBar then
+                    hpBar.Size = UDim2.new(math.clamp(health / maxHealth, 0, 1), 0, 1, 0)
+                end
+            end
+
+            local armorLbl = bg:FindFirstChild("ArmorLabel")
+            if armorLbl then
+                armorLbl.Text = "Armor: " .. tostring(armorVal)
+            end
+        end
+    else
+        if ESPBoxes[targetPlayer] and ESPBoxes[targetPlayer].billboard then
+            ESPBoxes[targetPlayer].billboard:Destroy()
+            ESPBoxes[targetPlayer].billboard = nil
+        end
     end
 end
 
-local function resolveBodyPart(char, hrp, wantedPart)
-    if not char then return nil end
-    local part = char:FindFirstChild(wantedPart)
-    if part then return part end
-    if wantedPart == "UpperTorso" or wantedPart == "LowerTorso" then
-        part = char:FindFirstChild("Torso")
+-- Safe cleanup for a player
+local function cleanupPlayerESP(plr)
+    if ESPBoxes[plr] then
+        if ESPBoxes[plr].highlight then ESPBoxes[plr].highlight:Destroy() end
+        if ESPBoxes[plr].billboard then ESPBoxes[plr].billboard:Destroy() end
+        ESPBoxes[plr] = nil
     end
-    if not part and wantedPart == "Torso" then
-        part = char:FindFirstChild("UpperTorso")
+    if Hitboxes[plr] then 
+        pcall(function() Hitboxes[plr]:Remove() end) 
+        Hitboxes[plr] = nil 
     end
-    if not part then part = char:FindFirstChild("Head") end
-    if not part then part = hrp end
-    return part
 end
 
 -- ------------------------------------------------------------------
@@ -173,7 +301,7 @@ print("[ZHD] Window created")
 -- ============================================================
 local ESPTab = Window:CreateTab("ESP / Teleport", 4483362458)
 local ESPEnabled = false
-local ESPBoxes    = {}   
+local ESPBoxes = {}   
 local ESPSelectedPlayers = {} 
 local HitboxEnabled = false
 local searchInputText = ""
@@ -206,17 +334,10 @@ local dropdown = ESPTab:CreateDropdown({
                 table.insert(ESPSelectedPlayers, plr)
             end
         end
+        -- Clean up players who were deselected
         for plr, data in pairs(ESPBoxes) do
             if not table.find(ESPSelectedPlayers, plr) then
-                if data.highlight then data.highlight:Destroy() end
-                if data.billboard then data.billboard:Destroy() end
-                ESPBoxes[plr] = nil
-            end
-        end
-        for plr, hitbox in pairs(Hitboxes) do
-            if not table.find(ESPSelectedPlayers, plr) then
-                pcall(function() hitbox:Remove() end)
-                Hitboxes[plr] = nil
+                cleanupPlayerESP(plr)
             end
         end
     end
@@ -239,8 +360,7 @@ ESPTab:CreateToggle({
         ESPEnabled = value
         if not value then
             for plr, data in pairs(ESPBoxes) do
-                if data.highlight then data.highlight:Destroy() end
-                if data.billboard then data.billboard:Destroy() end
+                cleanupPlayerESP(plr)
             end
             ESPBoxes = {}
         end
@@ -316,132 +436,7 @@ trackConnection(RunService.RenderStepped:Connect(function()
 
     if ESPEnabled then
         for _, targetPlayer in ipairs(ESPSelectedPlayers) do
-            local char, hrp = getCharacter(targetPlayer)
-            local torso = getTorso(char)
-            
-            if char and torso then
-                if not ESPBoxes[targetPlayer] then ESPBoxes[targetPlayer] = {} end
-                
-                local currentHighlight = ESPBoxes[targetPlayer].highlight
-                if not currentHighlight or currentHighlight.Parent ~= char then
-                    if currentHighlight then currentHighlight:Destroy() end
-                    local highlight = Instance.new("Highlight")
-                    highlight.FillColor = Color3.fromRGB(255, 0, 0)
-                    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-                    highlight.FillTransparency = 0.5
-                    highlight.Parent = char
-                    ESPBoxes[targetPlayer].highlight = highlight
-                end
-
-                if showInfoEnabled then
-                    local currentBillboard = ESPBoxes[targetPlayer].billboard
-                    if not currentBillboard or currentBillboard.Parent ~= torso then
-                        if currentBillboard then currentBillboard:Destroy() end
-                        
-                        local billboard = Instance.new("BillboardGui")
-                        billboard.Name = "ZHD_ESP_Billboard"
-                        billboard.Size = UDim2.new(0, 150, 0, 50)
-                        billboard.StudsOffset = Vector3.new(3, 0, 0) -- Side of player
-                        billboard.AlwaysOnTop = true
-                        billboard.Parent = torso
-
-                        local bg = Instance.new("Frame")
-                        bg.Name = "Background"
-                        bg.Size = UDim2.new(1, 0, 1, 0)
-                        bg.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-                        bg.BackgroundTransparency = 0.5
-                        bg.Parent = billboard
-
-                        local stroke = Instance.new("UIStroke")
-                        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-                        stroke.Color = Color3.fromRGB(0, 0, 0)
-                        stroke.Thickness = 1
-                        stroke.Parent = bg
-
-                        local nameLabel = Instance.new("TextLabel")
-                        nameLabel.Name = "NameLabel"
-                        nameLabel.Size = UDim2.new(1, 0, 0.4, 0)
-                        nameLabel.BackgroundTransparency = 1
-                        nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-                        nameLabel.TextStrokeTransparency = 0
-                        nameLabel.TextScaled = true
-                        nameLabel.Font = Enum.Font.SourceSansBold
-                        nameLabel.Parent = bg
-
-                        local hpBg = Instance.new("Frame")
-                        hpBg.Name = "HPBackground"
-                        hpBg.Size = UDim2.new(1, -4, 0.2, 0)
-                        hpBg.Position = UDim2.new(0, 2, 0.45, 0)
-                        hpBg.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
-                        hpBg.BorderSizePixel = 0
-                        hpBg.Parent = bg
-                        
-                        local hpBgStroke = Instance.new("UIStroke")
-                        hpBgStroke.Color = Color3.fromRGB(0, 0, 0)
-                        hpBgStroke.Thickness = 1
-                        hpBgStroke.Parent = hpBg
-
-                        local hpBar = Instance.new("Frame")
-                        hpBar.Name = "HPBar"
-                        hpBar.Size = UDim2.new(1, 0, 1, 0)
-                        hpBar.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
-                        hpBar.BorderSizePixel = 0
-                        hpBar.Parent = hpBg
-
-                        local armorLabel = Instance.new("TextLabel")
-                        armorLabel.Name = "ArmorLabel"
-                        armorLabel.Size = UDim2.new(1, 0, 0.3, 0)
-                        armorLabel.Position = UDim2.new(0, 0, 0.7, 0)
-                        armorLabel.BackgroundTransparency = 1
-                        armorLabel.TextColor3 = Color3.fromRGB(0, 200, 255)
-                        armorLabel.TextStrokeTransparency = 0
-                        armorLabel.TextScaled = true
-                        armorLabel.Font = Enum.Font.SourceSansBold
-                        armorLabel.Text = "Armor: 0"
-                        armorLabel.Parent = bg
-
-                        ESPBoxes[targetPlayer].billboard = billboard
-                    end
-                    
-                    local b = ESPBoxes[targetPlayer].billboard
-                    local bg = b and b:FindFirstChild("Background")
-                    if bg then
-                        local hum = char:FindFirstChild("Humanoid")
-                        local health = hum and hum.Health or 0
-                        local maxHealth = hum and hum.MaxHealth or 100
-                        local armorVal = getArmor(targetPlayer)
-
-                        local nameLbl = bg:FindFirstChild("NameLabel")
-                        if nameLbl then 
-                            nameLbl.Text = tostring(targetPlayer.Name)
-                        end
-
-                        local hpBg = bg:FindFirstChild("HPBackground")
-                        if hpBg then
-                            local hpBar = hpBg:FindFirstChild("HPBar")
-                            if hpBar then
-                                hpBar.Size = UDim2.new(math.clamp(health / maxHealth, 0, 1), 0, 1, 0)
-                            end
-                        end
-
-                        local armorLbl = bg:FindFirstChild("ArmorLabel")
-                        if armorLbl then
-                            armorLbl.Text = "Armor: " .. tostring(armorVal)
-                        end
-                    end
-                else
-                    if ESPBoxes[targetPlayer] and ESPBoxes[targetPlayer].billboard then
-                        ESPBoxes[targetPlayer].billboard:Destroy()
-                        ESPBoxes[targetPlayer].billboard = nil
-                    end
-                end
-            else
-                if ESPBoxes[targetPlayer] then
-                    if ESPBoxes[targetPlayer].highlight then ESPBoxes[targetPlayer].highlight:Destroy() end
-                    if ESPBoxes[targetPlayer].billboard then ESPBoxes[targetPlayer].billboard:Destroy() end
-                    ESPBoxes[targetPlayer] = nil
-                end
-            end
+            updatePlayerESP(targetPlayer)
         end
     end
 
@@ -1908,30 +1903,44 @@ CoolTab:CreateToggle({
 })
 
 -- ============================================================
---  Real-Time Player List Refresh
+--  Real-Time Player List Refresh & Rejoin ESP Fix
 -- ============================================================
 trackConnection(Players.PlayerAdded:Connect(function(plr)
     if dropdown then pcall(function() dropdown:Refresh(getESPList()) end) end
-    plr.CharacterAdded:Connect(function()
-        task.wait(1)
-        if table.find(ESPSelectedPlayers, plr) then
-            if ESPBoxes[plr] then
-                if ESPBoxes[plr].highlight then ESPBoxes[plr].highlight:Destroy() end
-                if ESPBoxes[plr].billboard then ESPBoxes[plr].billboard:Destroy() end
-                ESPBoxes[plr] = nil
+    
+    -- Bind CharacterAdded to handle respawns/rejoins
+    if plr ~= LocalPlayer then
+        plr.CharacterAdded:Connect(function()
+            task.wait(0.5) -- Give character time to load
+            -- If they are currently selected, force a re-update
+            if table.find(ESPSelectedPlayers, plr) then
+                cleanupPlayerESP(plr)
+                if ESPEnabled then
+                    updatePlayerESP(plr)
+                end
             end
-        end
-    end)
+        end)
+    end
 end))
+
+-- Bind CharacterAdded for existing players when script first runs
+for _, plr in ipairs(Players:GetPlayers()) do
+    if plr ~= LocalPlayer then
+        plr.CharacterAdded:Connect(function()
+            task.wait(0.5)
+            if table.find(ESPSelectedPlayers, plr) then
+                cleanupPlayerESP(plr)
+                if ESPEnabled then
+                    updatePlayerESP(plr)
+                end
+            end
+        end)
+    end
+end
 
 trackConnection(Players.PlayerRemoving:Connect(function(plr)
     if dropdown then pcall(function() dropdown:Refresh(getESPList()) end) end
-    if ESPBoxes[plr] then
-        if ESPBoxes[plr].highlight then ESPBoxes[plr].highlight:Destroy() end
-        if ESPBoxes[plr].billboard then ESPBoxes[plr].billboard:Destroy() end
-        ESPBoxes[plr] = nil
-    end
-    if Hitboxes[plr] then pcall(function() Hitboxes[plr]:Remove() end); Hitboxes[plr] = nil end
+    cleanupPlayerESP(plr)
     local espIndex = table.find(ESPSelectedPlayers, plr)
     if espIndex then table.remove(ESPSelectedPlayers, espIndex) end
 
