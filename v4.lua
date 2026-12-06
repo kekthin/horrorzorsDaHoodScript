@@ -1003,7 +1003,6 @@ local function updateCamera()
         end
 
         -- Apply magnetic pull — target is retained even if we're looking away.
-        -- If looking far away, angleError > maxAssistAngle → no correction, but lock stays.
         if assistLockedTarget and canPull then
             local char, hrp = getCharacter(assistLockedTarget)
             if char and hrp then
@@ -1017,14 +1016,11 @@ local function updateCamera()
                         local dot = math.clamp(currentLook:Dot(targetLook), -1, 1)
                         local angleError = math.acos(dot)
 
-                        -- Base assist cone; widen slightly at long range
                         local maxAssistAngle = math.rad(math.clamp(fovSize / 8, 5, 35))
                         if distance > 250 then
                             maxAssistAngle = maxAssistAngle + math.rad(5)
                         end
 
-                        -- Only apply pull if the player is looking in the target's direction.
-                        -- Target is NEVER dropped when looking away — just no pull.
                         if angleError > 0.0001 and angleError <= maxAssistAngle then
                             local rangeMultiplier = 1 + math.min(distance / 500, 1.5)
                             local effectiveStrength = aimAssistStrength * rangeMultiplier
@@ -1513,44 +1509,132 @@ local UITab = Window:CreateTab("Disable/Enable", 4483362458)
 local hideShopHoverEnabled = false
 local aimFrames = {}
 local shopHoverFrame = nil
+local aimStatusLabel = nil
+local lastCacheSearch = 0
 
--- Cache UI elements to prevent looping FindFirstChild every frame
-local function updateUICache()
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if not playerGui then return end
-
-    -- 1. Update Aim frames cache
-    local needsAimUpdate = false
-    if #aimFrames == 0 then
-        needsAimUpdate = true
+local function updateFrameAppearance(frame, isEnabled)
+    if not frame or not frame.Parent then return end
+    if isEnabled then
+        if frame.BackgroundColor3 ~= Color3.fromRGB(21, 255, 0) then
+            frame.BackgroundColor3 = Color3.fromRGB(21, 255, 0)
+        end
+        local stroke = frame:FindFirstChild("ZHD_Stroke")
+        if not stroke then
+            stroke = Instance.new("UIStroke")
+            stroke.Name = "ZHD_Stroke"
+            stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            stroke.Thickness = 1
+            stroke.Parent = frame
+        end
+        if stroke.Color ~= Color3.fromRGB(0, 0, 0) then
+            stroke.Color = Color3.fromRGB(0, 0, 0)
+        end
     else
-        for _, f in ipairs(aimFrames) do
-            if not f or not f.Parent then
-                needsAimUpdate = true
-                break
-            end
+        if frame.BackgroundColor3 ~= Color3.fromRGB(255, 255, 255) then
+            frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        end
+        local stroke = frame:FindFirstChild("ZHD_Stroke")
+        if stroke then
+            stroke:Destroy()
         end
     end
+end
 
-    if needsAimUpdate then
-        aimFrames = {}
-        -- Recursively search for 'Aim' folder
-        local aimFolder = playerGui:FindFirstChild("Aim", true)
-        if aimFolder then
-            -- Include the 'Aim' frame itself if it's a GuiObject and not an image
-            if aimFolder:IsA("GuiObject") and not aimFolder:IsA("ImageLabel") and not aimFolder:IsA("ImageButton") then
-                table.insert(aimFrames, aimFolder)
-            end
-            for _, child in ipairs(aimFolder:GetChildren()) do
-                if child:IsA("GuiObject") and not child:IsA("ImageLabel") and not child:IsA("ImageButton") then
-                    table.insert(aimFrames, child)
+local function hookFrame(frame)
+    if frame:GetAttribute("ZHD_Hooked") then return end
+    frame:SetAttribute("ZHD_Hooked", true)
+    
+    -- Instantly correct if the game overwrites the color
+    trackConnection(frame:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+        updateFrameAppearance(frame, camlockEnabled)
+    end))
+    
+    -- Instantly recreate the stroke if the game removes it
+    trackConnection(frame.ChildRemoved:Connect(function(child)
+        if child.Name == "ZHD_Stroke" and camlockEnabled then
+            updateFrameAppearance(frame, true)
+        end
+    end))
+end
+
+local function findCrosshairFrames()
+    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not playerGui then return {} end
+
+    local aimFolders = {}
+    
+    -- 1. Try direct known path
+    local mainGui = playerGui:FindFirstChild("MainScreenGui")
+    if mainGui then
+        local helpful = mainGui:FindFirstChild("Helpful")
+        if helpful then
+            local a = helpful:FindFirstChild("Aim")
+            if a then table.insert(aimFolders, a) end
+        end
+    end
+    
+    -- 2. Search MainScreenGui for any Frame/Folder named "Aim"
+    if mainGui then
+        for _, desc in ipairs(mainGui:GetDescendants()) do
+            if desc.Name == "Aim" and (desc:IsA("Frame") or desc:IsA("Folder")) then
+                if not table.find(aimFolders, desc) then
+                    table.insert(aimFolders, desc)
                 end
             end
         end
     end
 
-    -- 2. Update ShopHover frame
-    if not shopHoverFrame or not shopHoverFrame.Parent then
+    -- 3. Fallback: search entire PlayerGui
+    if #aimFolders == 0 then
+        for _, desc in ipairs(playerGui:GetDescendants()) do
+            if desc.Name == "Aim" and (desc:IsA("Frame") or desc:IsA("Folder")) then
+                table.insert(aimFolders, desc)
+            end
+        end
+    end
+
+    local frames = {}
+    for _, aimFolder in ipairs(aimFolders) do
+        if aimFolder:IsA("Frame") or aimFolder:IsA("TextLabel") then
+            if not table.find(frames, aimFolder) then
+                table.insert(frames, aimFolder)
+            end
+        end
+        -- Include all Frame/TextLabel descendants, ignoring Images
+        for _, desc in ipairs(aimFolder:GetDescendants()) do
+            if (desc:IsA("Frame") or desc:IsA("TextLabel")) and not desc:IsA("ImageLabel") and not desc:IsA("ImageButton") then
+                if not table.find(frames, desc) then
+                    table.insert(frames, desc)
+                end
+            end
+        end
+    end
+
+    return frames
+end
+
+local function isCacheValid()
+    if #aimFrames == 0 then return false end
+    for _, f in ipairs(aimFrames) do
+        if not f or not f.Parent then return false end
+    end
+    return true
+end
+
+local function updateUICache()
+    local now = tick()
+    -- Re-search if cache is invalid or if 2 seconds have passed (safety net)
+    if not isCacheValid() or now - lastCacheSearch > 2 then
+        aimFrames = findCrosshairFrames()
+        for _, f in ipairs(aimFrames) do
+            hookFrame(f)
+        end
+        lastCacheSearch = now
+    end
+
+    -- ShopHover cache
+    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if playerGui and (not shopHoverFrame or not shopHoverFrame.Parent) then
         local shopHover = playerGui:FindFirstChild("ShopHover", true)
         if shopHover then
             local frame = shopHover:FindFirstChild("Frame")
@@ -1564,7 +1648,7 @@ local function updateUICache()
 end
 
 addSection(UITab, "Crosshair Settings")
-UITab:CreateLabel("Crosshair turns green when Aim Lock is active.")
+aimStatusLabel = UITab:CreateLabel("Crosshair: Searching for UI...")
 
 addSection(UITab, "UI Elements")
 
@@ -1577,44 +1661,37 @@ UITab:CreateToggle({
     end
 })
 
+-- Force cache update immediately if a new Aim is added
+trackConnection(LocalPlayer:WaitForChild("PlayerGui").DescendantAdded:Connect(function(desc)
+    if desc.Name == "Aim" then
+        lastCacheSearch = 0
+    end
+end))
+
 trackConnection(RunService.RenderStepped:Connect(function()
-    -- Attempt to cache UI if we don't have them yet
     updateUICache()
 
-    -- 1. Update Aim UI (Green when Aim Lock is ON, White when OFF)
-    -- We apply this constantly to prevent the game from overriding the color
-    if #aimFrames > 0 then
-        for _, frame in ipairs(aimFrames) do
-            if frame.Parent then
-                if camlockEnabled then
-                    if frame.BackgroundColor3 ~= Color3.fromRGB(21, 255, 0) then
-                        frame.BackgroundColor3 = Color3.fromRGB(21, 255, 0)
-                    end
-                    local stroke = frame:FindFirstChild("ZHD_Stroke")
-                    if not stroke then
-                        stroke = Instance.new("UIStroke")
-                        stroke.Name = "ZHD_Stroke"
-                        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-                        stroke.Thickness = 1
-                        stroke.Parent = frame
-                    end
-                    if stroke.Color ~= Color3.fromRGB(0, 0, 0) then
-                        stroke.Color = Color3.fromRGB(0, 0, 0)
-                    end
-                else
-                    if frame.BackgroundColor3 ~= Color3.fromRGB(255, 255, 255) then
-                        frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-                    end
-                    local stroke = frame:FindFirstChild("ZHD_Stroke")
-                    if stroke then 
-                        stroke:Destroy() 
-                    end
-                end
-            end
+    -- Update aim status label
+    if aimStatusLabel and aimStatusLabel.Set then
+        if #aimFrames > 0 then
+            aimStatusLabel._lastTxt = "Crosshair: " .. #aimFrames .. " elements found"
+        else
+            aimStatusLabel._lastTxt = "Crosshair: Not found yet (waiting...)"
+        end
+        if aimStatusLabel._lastTxt ~= aimStatusLabel._lastSet then
+            aimStatusLabel._lastSet = aimStatusLabel._lastTxt
+            pcall(function() aimStatusLabel:Set(aimStatusLabel._lastTxt) end)
         end
     end
 
-    -- 2. Update ShopHover Visibility
+    -- Enforce crosshair appearance every frame
+    if #aimFrames > 0 then
+        for _, frame in ipairs(aimFrames) do
+            updateFrameAppearance(frame, camlockEnabled)
+        end
+    end
+
+    -- Update ShopHover visibility
     if shopHoverFrame and shopHoverFrame.Parent then
         local shouldBeVisible = not hideShopHoverEnabled
         if shopHoverFrame.Visible ~= shouldBeVisible then
