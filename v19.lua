@@ -7,7 +7,7 @@ print("[ZHD] Script started")
 -- ------------------------------------------------------------------
 --  AUTO-REJOIN / TP HANDLER
 -- ------------------------------------------------------------------
-local ScriptURL = "" 
+local ScriptURL = "https://raw.githubusercontent.com/kekthin/horrorzorsDaHoodScript/refs/heads/main/v19.lua" 
 local TeleportService = game:GetService("TeleportService")
 local LocalPlayer = game:GetService("Players").LocalPlayer
 
